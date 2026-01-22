@@ -9,15 +9,15 @@ public class Bullet : MonoBehaviour
 {
     [Header("Tuning")]
     [SerializeField] private float lifetime = 6f;
-    [SerializeField] private float damage = 25f;
+    [SerializeField] private float damage = 100f;
 
     private Rigidbody rb;
-    private bool ownerIsPlayer;
     private float lifeTimer;
 
-    // Shooter tracking to prevent self-hit and allow team logic
+    // Shooter tracking
     private Transform owner;
     private int ownerLayer;
+    private bool ownerIsPlayer;
 
     private void Awake()
     {
@@ -35,13 +35,14 @@ public class Bullet : MonoBehaviour
         owner = ownerTransform;
         ownerLayer = ownerTransform.gameObject.layer;
 
-        ownerIsPlayer = ownerTransform.CompareTag("Player") || ownerTransform.gameObject.layer == LayerMask.NameToLayer("Player");
+        ownerIsPlayer =
+            ownerTransform.CompareTag("Player") ||
+            ownerTransform.gameObject.layer == LayerMask.NameToLayer("Player");
 
-
+        // ✅ Unity Rigidbody uses velocity
         rb.linearVelocity = velocity;
 
         // Prevent bullet from colliding with shooter colliders.
-        // This is the most reliable way to avoid "shooting yourself".
         Collider myCol = GetComponent<Collider>();
         for (int i = 0; i < ownerColliders.Length; i++)
         {
@@ -52,46 +53,36 @@ public class Bullet : MonoBehaviour
 
     private void Update()
     {
-        // Use scaled deltaTime so lifetime slows down in slow motion (SUPERHOT feel).
+        // Lifetime slows in slow-mo (SUPERHOT feel)
         lifeTimer += Time.deltaTime;
         if (lifeTimer >= lifetime)
-        {
             Destroy(gameObject);
-        }
     }
 
     private void OnCollisionEnter(Collision collision)
     {
-        // Optional: simple "friendly fire" rule via layers
-        // If owner is Player, don't damage Player layer, etc.
         int hitLayer = collision.gameObject.layer;
 
-        // Example: prevent bullet from damaging same-layer targets
+        // Prevent damaging same-layer targets (friendly fire off)
         if (hitLayer == ownerLayer)
         {
             Destroy(gameObject);
             return;
         }
 
-        // Minimal damage handling (no UI, just health component if you add it)
+        // Damage if health exists
         Health h = collision.collider.GetComponentInParent<Health>();
         if (h != null)
         {
             h.TakeDamage(damage);
+
+            // Hit marker only when player's bullet hits enemy
+            if (ownerIsPlayer && hitLayer == LayerMask.NameToLayer("Enemy"))
+            {
+                HitMarkerUI ui = FindFirstObjectByType<HitMarkerUI>();
+                if (ui != null) ui.Play();
+            }
         }
-
-        if (h != null)
-{
-    h.TakeDamage(damage);
-
-    // If this bullet belongs to player and it hit an enemy -> hit marker
-    if (ownerIsPlayer && collision.gameObject.layer == LayerMask.NameToLayer("Enemy"))
-    {
-        HitMarkerUI ui = FindFirstObjectByType<HitMarkerUI>();
-        if (ui != null) ui.Play();
-    }
-}
-
 
         Destroy(gameObject);
     }

@@ -42,8 +42,11 @@ public class PlayerController : MonoBehaviour
         myColliders = GetComponentsInChildren<Collider>();
 
         // Lock cursor for FPS feel
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        if (Cursor.lockState != CursorLockMode.Locked)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
     }
 
     private void Update()
@@ -109,14 +112,14 @@ public class PlayerController : MonoBehaviour
         b.Init(velocity, transform, myColliders);
     }
 
-  
+
     public bool IsPlayerActive()
     {
-        
+
         bool moving = lastMoveInput.sqrMagnitude > 0.001f;
 
-        
 
-        return moving ;
+
+        return moving;
     }
 }

@@ -1,17 +1,17 @@
-using UnityEngine;
-using UnityEngine.EventSystems;
+// using UnityEngine;
+// using UnityEngine.EventSystems;
 
-public class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
-{
-    [SerializeField] private PlayerController_Mobile player;
+// public class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+// {
+//     [SerializeField] private PlayerController player;
 
-    public void OnPointerDown(PointerEventData eventData)
-    {
-        if (player != null) player.ShootButtonDown();
-    }
+//     public void OnPointerDown(PointerEventData eventData)
+//     {
+//         if (player != null) player.ShootButtonDown();
+//     }
 
-    public void OnPointerUp(PointerEventData eventData)
-    {
-        if (player != null) player.ShootButtonUp();
-    }
-}
+//     public void OnPointerUp(PointerEventData eventData)
+//     {
+//         if (player != null) player.ShootButtonUp();
+//     }
+// }

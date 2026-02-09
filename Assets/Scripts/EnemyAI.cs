@@ -4,6 +4,7 @@ using UnityEngine.AI;
 [RequireComponent(typeof(NavMeshAgent))]
 public class EnemyAI : MonoBehaviour
 {
+    
     [Header("Target")]
     [SerializeField] private Transform player;
 
@@ -23,9 +24,27 @@ public class EnemyAI : MonoBehaviour
     [SerializeField] private float followRange = 25f;
     [SerializeField] private float stopDistance = 10f;
 
+    [Header("Gun Drop")]
+    [SerializeField] private GunPickup gunPickup;      // drag GunPrefab here
+    [SerializeField] private Rigidbody gunRb;          // drag GunPrefab RB here
+    [SerializeField] private Collider gunCol;          // drag GunPrefab collider here
+    [SerializeField] private float dropForce = 1.5f;
+    [SerializeField] private float dropTorque = 2.0f;
+
+
+
     private NavMeshAgent agent;
     private float lastFireTime;
     private Collider[] myColliders;
+
+    [SerializeField] private Transform playerAimTarget;
+    [SerializeField] private LevelController level;
+
+    [Header("Audio")]
+[SerializeField] private AudioSource deathAudio;
+
+[SerializeField] private AudioSource gunShotAudio;
+
 
     private bool dead;
 
@@ -34,9 +53,10 @@ public class EnemyAI : MonoBehaviour
         agent = GetComponent<NavMeshAgent>();
         myColliders = GetComponentsInChildren<Collider>();
     }
-
+    
     private void Update()
     {
+        if (Time.frameCount % 5 != 0) return;
         if (dead || player == null) return;
 
         float dist = Vector3.Distance(transform.position, player.position);
@@ -46,70 +66,122 @@ public class EnemyAI : MonoBehaviour
 
         if (canFollow)
         {
-            agent.isStopped = false;
-            agent.stoppingDistance = stopDistance;
-            agent.SetDestination(player.position);
+            if (canShoot)
+            {
+                agent.isStopped = true;
+                agent.ResetPath();
+                TryShoot();
+            }
+            else
+            {
+                agent.isStopped = false;
+                agent.stoppingDistance = stopDistance;
+                agent.SetDestination(player.position);
+            }
 
-            // Face the player
+            // Face player
             Vector3 flatDir = player.position - transform.position;
             flatDir.y = 0f;
             if (flatDir.sqrMagnitude > 0.01f)
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(flatDir), 10f * Time.deltaTime);
-
-            // Shoot when in range
-            if (canShoot)
-                TryShoot();
+                transform.rotation = Quaternion.Slerp(
+                    transform.rotation,
+                    Quaternion.LookRotation(flatDir),
+                    10f * Time.deltaTime
+                );
         }
         else
         {
             agent.isStopped = true;
+            agent.ResetPath();
         }
 
-        // Drive animations
+        // Animator
         if (anim != null)
         {
-            anim.SetFloat(speedParam, agent.velocity.magnitude);
+            float speed = agent.isStopped ? 0f : agent.velocity.magnitude;
+            anim.SetFloat(speedParam, speed);
             anim.SetBool(isShootingParam, canFollow && canShoot);
         }
     }
 
-    private void TryShoot()
+    private void DropGun()
     {
-        if (bulletPrefab == null || muzzle == null) return;
+        if (gunPickup == null) return;
 
-        if (Time.time >= lastFireTime + fireCooldown)
+        Transform gunT = gunPickup.transform;
+
+        // Detach from hand so it stays in world
+        gunT.SetParent(null);
+
+        // Enable pickup + physics
+        gunPickup.EnablePickup();
+
+        if (gunCol != null) gunCol.enabled = true;
+
+        if (gunRb != null)
         {
-            lastFireTime = Time.time;
+            gunRb.isKinematic = false;
+            gunRb.useGravity = true;
 
-            Bullet b = Instantiate(bulletPrefab, muzzle.position, muzzle.rotation);
-            Vector3 velocity = muzzle.forward * bulletSpeed;
-            b.Init(velocity, transform, myColliders);
+            // Small toss so it doesn’t look stuck
+            gunRb.AddForce((transform.forward + Vector3.up) * dropForce, ForceMode.Impulse);
+            gunRb.AddTorque(Random.insideUnitSphere * dropTorque, ForceMode.Impulse);
         }
     }
+
+
+    private void TryShoot()
+{
+    if (bulletPrefab == null || muzzle == null || playerAimTarget == null) return;
+
+    if (Time.time >= lastFireTime + fireCooldown)
+    {
+        lastFireTime = Time.time;
+
+        Bullet b = Instantiate(bulletPrefab, muzzle.position, muzzle.rotation);
+        Vector3 dir = (playerAimTarget.position - muzzle.position).normalized;
+        Vector3 velocity = dir * bulletSpeed;
+        b.Init(velocity, transform, myColliders);
+
+        // 🔊 ENEMY GUNSHOT SOUND
+        if (gunShotAudio != null)
+            gunShotAudio.PlayOneShot(gunShotAudio.clip);
+    }
+}
+
 
     /// <summary>
     /// Called when enemy dies (from Health).
     /// Stops AI + triggers death animation.
     /// </summary>
     public void Die()
+{
+    if (dead) return;
+    dead = true;
+    if (level != null)
+    level.OnEnemyKilled();
+
+    // 🔊 Enemy death sound
+    if (deathAudio != null)
+        deathAudio.PlayOneShot(deathAudio.clip);
+
+    if (agent != null)
     {
-        if (dead) return;
-        dead = true;
-
-        if (agent != null)
-        {
-            agent.isStopped = true;
-            agent.enabled = false;
-        }
-
-        if (anim != null)
-        {
-            anim.SetBool(isShootingParam, false);
-            anim.SetTrigger(dieTrigger);
-        }
-
-        // Disable colliders to avoid further interactions
-        foreach (var c in myColliders)
-            if (c != null) c.enabled = false;
+        agent.isStopped = true;
+        agent.enabled = false;
     }
+
+    if (anim != null)
+    {
+        anim.SetTrigger(dieTrigger);
+    }
+
+    DropGun();
+
+    ScoreManager.Instance.AddEnemyKilled();
+
+    Destroy(gameObject, 2f); // delay so sound can play
+}
+
+
 }

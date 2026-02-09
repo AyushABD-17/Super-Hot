@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "567533885915",
+    "project_id": "timeloop-b8c45",
+    "storage_bucket": "timeloop-b8c45.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:567533885915:android:d6d677809f280e2da92ffe",
+        "android_client_info": {
+          "package_name": "com.UnityTechnologies.com.unity.template.urpblank"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAslhjEKgqKn60m7AmI_pySn5hm4TUnqWg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

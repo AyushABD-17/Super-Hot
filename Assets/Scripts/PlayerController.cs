@@ -1,14 +1,20 @@
 using UnityEngine;
 
-/// <summary>
-/// Simple FPS controller using CharacterController.
-/// Also supports SUPERHOT activity detection + physical bullet shooting.
-/// </summary>
 [RequireComponent(typeof(CharacterController))]
 public class PlayerController : MonoBehaviour
 {
+    [Header("Hit Effects")]
+    [SerializeField] private float hitShakeDuration = 0.15f;
+    [SerializeField] private float hitShakeStrength = 0.2f;
+
+    [Header("Audio")]
+    [SerializeField] private AudioSource gunShotAudio;
+    [SerializeField] private AudioSource emptyMagAudio;
+    [SerializeField] private float emptyClickCooldown = 0.3f;
+    private float lastEmptyClickTime;
+
     [Header("Look")]
-    [SerializeField] private Transform cameraPivot; // assign CameraPivot
+    [SerializeField] private Transform cameraPivot;
     [SerializeField] private float mouseSensitivity = 2.0f;
     [SerializeField] private float pitchClamp = 85f;
 
@@ -16,24 +22,32 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private float moveSpeed = 6f;
     [SerializeField] private float gravity = -20f;
 
+    [Header("Jump")]
+    [SerializeField] private float jumpForce = 8f;
+
     [Header("Shoot")]
-    [SerializeField] private Transform muzzle;        // assign Muzzle
-    [SerializeField] private Bullet bulletPrefab;     // assign Bullet prefab
+    [SerializeField] private Transform muzzle;
+    [SerializeField] private Bullet bulletPrefab;
     [SerializeField] private float bulletSpeed = 18f;
     [SerializeField] private float fireCooldown = 0.2f;
 
-    private CharacterController cc;
+    [Header("Ammo")]
+    [SerializeField] private int maxAmmo = 12;
+    [SerializeField] private int ammo = 12;
 
+    [Header("UI")]
+    [SerializeField] private GameObject outOfAmmoText;
+
+    private CharacterController cc;
     private float pitch;
     private Vector3 verticalVelocity;
-
     private float lastFireTime;
 
-    // For TimeManager activity detection
-    private Vector2 lastLookDelta;
-    private Vector2 lastMoveInput;
+    private Vector3 originalCamLocalPos;
+    private Quaternion originalCamLocalRot;
+    private float shakeTimer;
 
-    // Cache colliders for ignore-collision on bullet spawn
+    private Vector2 lastMoveInput;
     private Collider[] myColliders;
 
     private void Awake()
@@ -41,12 +55,11 @@ public class PlayerController : MonoBehaviour
         cc = GetComponent<CharacterController>();
         myColliders = GetComponentsInChildren<Collider>();
 
-        // Lock cursor for FPS feel
-        if (Cursor.lockState != CursorLockMode.Locked)
-        {
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-        }
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+
+        originalCamLocalPos = cameraPivot.localPosition;
+        originalCamLocalRot = cameraPivot.localRotation;
     }
 
     private void Update()
@@ -54,24 +67,47 @@ public class PlayerController : MonoBehaviour
         HandleLook();
         HandleMove();
         HandleShoot();
+        HandleShake();
     }
 
+    // ---------------- SHAKE ----------------
+    private void HandleShake()
+    {
+        if (shakeTimer > 0f)
+        {
+            shakeTimer -= Time.deltaTime;
+
+            Vector3 posOffset = Random.insideUnitSphere * hitShakeStrength;
+            float rotZ = Random.Range(-2f, 2f);
+
+            cameraPivot.localPosition = originalCamLocalPos + posOffset;
+            cameraPivot.localRotation = originalCamLocalRot * Quaternion.Euler(0f, 0f, rotZ);
+        }
+        else
+        {
+            cameraPivot.localPosition = originalCamLocalPos;
+            cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
+    }
+
+    public void PlayHitEffect(bool isDeath = false)
+    {
+        shakeTimer = isDeath ? hitShakeDuration * 2f : hitShakeDuration;
+    }
+
+    // ---------------- LOOK ----------------
     private void HandleLook()
     {
         float mx = Input.GetAxisRaw("Mouse X") * mouseSensitivity;
         float my = Input.GetAxisRaw("Mouse Y") * mouseSensitivity;
 
-        lastLookDelta = new Vector2(mx, my);
-
-        // Yaw rotates player body
         transform.Rotate(Vector3.up * mx);
 
-        // Pitch rotates camera pivot
         pitch -= my;
         pitch = Mathf.Clamp(pitch, -pitchClamp, pitchClamp);
-        cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
     }
 
+    // ---------------- MOVE ----------------
     private void HandleMove()
     {
         float x = Input.GetAxisRaw("Horizontal");
@@ -81,39 +117,44 @@ public class PlayerController : MonoBehaviour
         Vector3 move = (transform.right * x + transform.forward * z).normalized;
         Vector3 horizontal = move * moveSpeed;
 
-        if (cc.isGrounded && verticalVelocity.y < 0f)
-            verticalVelocity.y = -2f; // small stick-to-ground
+        if (cc.isGrounded)
+        {
+            if (verticalVelocity.y < 0f)
+                verticalVelocity.y = -2f;
+
+            if (Input.GetKeyDown(KeyCode.Space))
+                verticalVelocity.y = jumpForce;
+        }
 
         verticalVelocity.y += gravity * Time.deltaTime;
 
-        Vector3 velocity = horizontal + verticalVelocity;
-        cc.Move(velocity * Time.deltaTime);
+        cc.Move((horizontal + verticalVelocity) * Time.deltaTime);
     }
 
+    // ---------------- SHOOT ----------------
     private void HandleShoot()
     {
         if (bulletPrefab == null || muzzle == null) return;
+
+        if (ammo <= 0)
+        {
+            if (outOfAmmoText != null)
+                outOfAmmoText.SetActive(true);
+            return;
+        }
+
+        if (outOfAmmoText != null)
+            outOfAmmoText.SetActive(false);
 
         if (Input.GetMouseButton(0) && Time.time >= lastFireTime + fireCooldown)
         {
             lastFireTime = Time.time;
             FireBullet();
+            gunShotAudio?.Play();
         }
     }
 
-    private void FireBullet()
-    {
-        Bullet b = Instantiate(bulletPrefab, muzzle.position, muzzle.rotation);
-
-        // Make sure bullet is on Bullet layer (optional safety)
-        b.gameObject.layer = LayerMask.NameToLayer("Bullet");
-
-        Vector3 velocity = muzzle.forward * bulletSpeed;
-        b.Init(velocity, transform, myColliders);
-    }
-
-
-    public bool IsPlayerActive()
+public bool IsPlayerActive()
     {
 
         bool moving = lastMoveInput.sqrMagnitude > 0.001f;
@@ -122,4 +163,19 @@ public class PlayerController : MonoBehaviour
 
         return moving;
     }
+
+    private void FireBullet()
+    {
+        Bullet b = Instantiate(bulletPrefab, muzzle.position, muzzle.rotation);
+        b.Init(muzzle.forward * bulletSpeed, transform, myColliders);
+        ammo--;
+    }
+
+    // ---------------- PUBLIC ----------------
+    public void RefillAmmo(int amount)
+    {
+        ammo = Mathf.Clamp(ammo + amount, 0, maxAmmo);
+    }
+
+    public int GetAmmo() => ammo;
 }
